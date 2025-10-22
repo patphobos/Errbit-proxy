@@ -1,0 +1,110 @@
+*** a/lib/errorparser.js
+--- b/lib/errorparser.js
+***************
+*** 18,23 ****
+     that = this;
+     var message = err.toString();
+     try {
+       var fragment = JSON.parse(err);
+       var assembled = assembler.reassemble(fragment);
+       if (assembled == false) {
+         this.logger.log("UDP Fragment successfully stored, waiting for other fragments to arrive");
+         return;
+       } else {
+         this.logger.log("UDP Fragment successfully reassembled, forwarding to Errbit.");
+         except = assembled;
+       }
+     } catch (e) {
+        //this wasnt a json, we may continue
+       var except = new Array();
+       except['data'] = message;
+       except['createdat'] = Date.now();
+     }
+--- 18,87 ----
+     that = this;
+     var message = err.toString();
+
++    // --- Détection du format pour Airbrake v3 (JSON) / v2 (XML) ---
++    const trimmed = message.trim();
++    if (trimmed.startsWith('{')) {
++      // === Airbrake v3 JSON ===
++      let data;
++      try {
++        data = JSON.parse(trimmed);
++      } catch (e) {
++        this.logger.log("Invalid JSON received", "ERROR");
++        return;
++      }
++
++      // valeurs par défaut du config.js
++      let project_key = this.config.project_key;
++      let project_id = this.config.project_id;
++
++      // surcharge si le JSON contient __errbit_proxy
++      if (data.__errbit_proxy) {
++        if (data.__errbit_proxy.project_key)
++          project_key = data.__errbit_proxy.project_key;
++        if (data.__errbit_proxy.project_id)
++          project_id = data.__errbit_proxy.project_id;
++      }
++
++      this.logger.log(
++        `Detected Airbrake v3 JSON, project_id=${project_id}, project_key=${project_key}`,
++        "INFO"
++      );
++
++      const https = require(this.config.proto === "https" ? "https" : "http");
++      if (this.config.proto === "https" && !this.config.requirevalidcert) {
++        process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
++      }
++
++      const payload = JSON.stringify({ notice: data });
++      const postRequest = {
++        host: this.config.host,
++        path: `/api/v3/projects/${project_id}/notices?key=${project_key}`,
++        port: this.config.port,
++        method: "POST",
++        headers: {
++          "Content-Type": "application/json",
++          "Content-Length": Buffer.byteLength(payload)
++        }
++      };
++
++      const req = https.request(postRequest, function (res) {
++        var buffer = "";
++        res.on("data", function (chunk) { buffer += chunk; });
++        res.on("end", function () {
++          that.logger.log("Errbit v3 response: " + res.statusCode + " " + buffer, "INFO");
++        });
++      });
++
++      req.on("error", function (e) {
++        that.logger.log("Error sending to Errbit v3: " + e.message, "ERROR");
++      });
++
++      req.write(payload);
++      req.end();
++      return;
++    }
++
+     try {
+       var fragment = JSON.parse(err);
+       var assembled = assembler.reassemble(fragment);
+***************
+*** 71,76 ****
+       req.end();
+       } else {
+        that.logger.log("exception too old, ignoring.");
+        that.statsdClient.increment("errbit.proxy.delivery.ignore");
+     }
+   }
+ };
+--- 135,141 ----
+       req.end();
+       } else {
+        that.logger.log("exception too old, ignoring.");
+        that.statsdClient.increment("errbit.proxy.delivery.ignore");
+     }
+   }
+ };
+

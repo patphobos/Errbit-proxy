@@ -16,5 +16,8 @@
      host : "your statsd host",
      port : 8192,
      metricsprefix : "instance"
-  }
+  },
+  debug_http: false,
+  default_project_id: "42",
+  default_project_key: "8c305f5716014f96c07b90f9b5e6cbb8",
 }
