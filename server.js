@@ -12,6 +12,7 @@ config.configFile(process.argv[2], function (config, oldConfig) {
     Reassembler = new reassembler.Reassembler(statsdClient);
     parser = new errorparser.ErrorParser(config, l, statsdClient);
 
+process.title = "errbit-proxy"
 
 var server = dgram.createSocket("udp4");
 var limiter = new RateLimiter(config.maxrequestsperminute, 'minute', true);
